@@ -1,7 +1,7 @@
 import { WORLD_WIDTH, WORLD_HEIGHT, VIEWPORT_WIDTH, VIEWPORT_HEIGHT } from '../utils/constants.js';
 
 export class Minimap {
-  static draw(ctx, ship, asteroids, pickups, camera) {
+  static draw(ctx, ship, asteroids, pickups, camera, portal) {
     // Use the actual canvas dimensions so resizing stays correct
     const w = ctx.canvas.width;
     const h = ctx.canvas.height;
@@ -41,6 +41,10 @@ export class Minimap {
         ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
       }
     });
+
+    if (portal?.active) {
+      portal.drawOnMinimap(ctx, scaleX, scaleY);
+    }
     
     // Draw ship as white dot
     if (ship) {

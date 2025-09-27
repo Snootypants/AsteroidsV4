@@ -32,9 +32,8 @@ export function useGameControls({
   // Handle pointer lock and mouse/keyboard input
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (['KeyW', 'KeyS', 'Space', 'Escape', 'Tab', 'Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
-        e.preventDefault();
-      }
+      const handledKeys = ['KeyW', 'KeyS', 'Space', 'Escape', 'Digit1', 'Digit2', 'Digit3', 'Digit4'];
+      let shouldPreventDefault = handledKeys.includes(e.code);
 
       keysRef.current[e.code] = true;
 
@@ -47,14 +46,20 @@ export function useGameControls({
       // Toggle testing mode with Shift + Tab
       if (e.code === 'Tab') {
         if (!e.shiftKey) {
+          keysRef.current[e.code] = false;
           return;
         }
         if (e.repeat) {
           return;
         }
+        shouldPreventDefault = true;
         testingModeRef.current = !testingModeRef.current;
         setUiState(prev => ({ ...prev, testingMode: testingModeRef.current }));
-        }
+      }
+
+      if (shouldPreventDefault) {
+        e.preventDefault();
+      }
 
       // Testing mode effect triggers
       if (testingModeRef.current && gameStartedRef.current) {

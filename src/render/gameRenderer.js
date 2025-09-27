@@ -19,6 +19,7 @@ export function renderScene({
   stageClearEffectRef,
   hyperSpaceJumpEffectRef,
   deathExplosionRef,
+  portalRef,
   CROSSHAIR_SIZE,
 }) {
   const canvas = canvasRef.current;
@@ -110,6 +111,12 @@ export function renderScene({
     }
   });
 
+  // Draw survival portal (if active)
+  const portal = portalRef?.current;
+  if (portal?.active) {
+    portal.draw(ctx, camera, canvasWidth, canvasHeight);
+  }
+
   pickupsRef?.current?.forEach((pickup) => {
     if (pickup && camera.isVisible(pickup.x, pickup.y, 24, canvasWidth, canvasHeight)) {
       const screenPos = camera.worldToScreen(pickup.x, pickup.y, canvasWidth, canvasHeight);
@@ -149,7 +156,14 @@ export function renderScene({
   if (minimapCanvas && typeof minimapCanvas.getContext === 'function') {
     const minimapCtx = minimapCanvas.getContext('2d');
     if (minimapCtx) {
-      Minimap.draw(minimapCtx, shipRef.current, asteroidsRef.current, pickupsRef?.current ?? [], camera);
+      Minimap.draw(
+        minimapCtx,
+        shipRef.current,
+        asteroidsRef.current,
+        pickupsRef?.current ?? [],
+        camera,
+        portal
+      );
     }
   }
 }

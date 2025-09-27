@@ -2,7 +2,8 @@ import { useCallback } from 'react';
 import { Ship } from '../components/Ship.js';
 import { Bullet } from '../components/Bullet.js';
 import { WORLD_WIDTH, WORLD_HEIGHT, CANVAS_WIDTH, CANVAS_HEIGHT, INITIAL_LIVES,
-         INITIAL_ASTEROID_COUNT, MAX_BULLETS } from '../utils/constants.js';
+         INITIAL_ASTEROID_COUNT, MAX_BULLETS, SURVIVAL_LIVES,
+         SURVIVAL_TUNING_DEFAULTS } from '../utils/constants.js';
 
 export function useGameSession({
   setUiState,
@@ -31,13 +32,28 @@ export function useGameSession({
   survivalStateRef,
   setLastRun,
   formattedTime,
+  portalRef,
+  survivalTuningRef,
 }) {
   const startGame = useCallback(() => {
+    const isSurvival = modeRef?.current === 'survival';
+    const startingLives = isSurvival ? SURVIVAL_LIVES : INITIAL_LIVES;
+    const spawnIntervalMs = survivalTuningRef?.current?.spawnIntervalMs ?? SURVIVAL_TUNING_DEFAULTS.spawnIntervalMs;
     gameStartedRef.current = true;
     isPausedRef.current = false;
-    setUiState(prev => ({ ...prev, gameStarted: true, gameOver: false, xp: 0, level: 1, currency: 0 }));
+    setUiState(prev => ({
+      ...prev,
+      gameStarted: true,
+      gameOver: false,
+      xp: 0,
+      level: 1,
+      currency: 0,
+      round: 1,
+      survivalHold: false,
+      lives: startingLives,
+    }));
     currencyRef.current = 0;
-    livesRef.current = INITIAL_LIVES;
+    livesRef.current = startingLives;
     xpRef.current = 0;
     levelRef.current = 1;
     gameOverRef.current = false;
@@ -47,7 +63,24 @@ export function useGameSession({
     setBulletCount(0);
     stageRef.current = 1;
     baseAsteroidCountRef.current = INITIAL_ASTEROID_COUNT;
-    survivalStateRef.current = { lastSpawnMs: 0, speedMultiplier: 1, spawnIntervalMs: 2000, spawnCount: 0 };
+    survivalStateRef.current = {
+      lastSpawnMs: 0,
+      speedMultiplier: 1,
+      spawnIntervalMs,
+      spawnCount: 0,
+      round: 1,
+      roundStartElapsedMs: 0,
+      elapsedThisRound: 0,
+      waitingForRoundStart: false,
+      portalActive: false,
+      portalTriggered: false,
+      portalSequenceStarted: false,
+      portalOpenedElapsedMs: null,
+      portalTriggeredElapsedMs: null,
+    };
+    if (portalRef) {
+      portalRef.current = null;
+    }
 
     // Reset camera
     const camera = cameraRef.current;
@@ -75,7 +108,8 @@ export function useGameSession({
     setUiState, shipRef, bulletsRef, setBulletCount, cameraRef, canvasRef,
     mouseScreenRef, mousePositionRef, gameStartedRef, isPausedRef, gameOverRef,
     currencyRef, livesRef, lastShotTimeRef, xpRef, levelRef, stageRef, baseAsteroidCountRef,
-    initializeAsteroids, generateStarfield, clearPickups, clearHyperCountdown, survivalStateRef
+    initializeAsteroids, generateStarfield, clearPickups, clearHyperCountdown, survivalStateRef,
+    portalRef, modeRef, survivalTuningRef
   ]);
 
   const shootBullet = useCallback((bypassLimit = false) => {
@@ -97,8 +131,9 @@ export function useGameSession({
   }, [setUiState, startGame, modeRef]);
 
   const handleResume = useCallback(() => {
+    isPausedRef.current = false;
     setUiState(prev => ({ ...prev, isPaused: false }));
-  }, [setUiState]);
+  }, [setUiState, isPausedRef]);
 
   const handleExitToMenu = useCallback(() => {
     // Capture lastRun stats if game was over
@@ -111,7 +146,7 @@ export function useGameSession({
           currency: prev.currency
         });
       }
-      return { ...prev, isPaused: false, gameStarted: false };
+      return { ...prev, isPaused: false, gameStarted: false, survivalHold: false, round: 1 };
     });
 
     // Clear gameplay state and return to start menu
@@ -121,10 +156,13 @@ export function useGameSession({
     setBulletCount(0);
     clearPickups();
     clearHyperCountdown();
+    if (portalRef) {
+      portalRef.current = null;
+    }
     if (modeRef) {
       modeRef.current = null;
     }
-  }, [gameStartedRef, gameOverRef, bulletsRef, setBulletCount, setUiState, setLastRun, stageRef, formattedTime, clearPickups, clearHyperCountdown, modeRef]);
+  }, [gameStartedRef, gameOverRef, bulletsRef, setBulletCount, setUiState, setLastRun, stageRef, formattedTime, clearPickups, clearHyperCountdown, modeRef, portalRef]);
 
   return {
     startGame,

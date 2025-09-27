@@ -1,96 +1,102 @@
-# Asteroids Game
+# Asteroids V4
 
-A modern, mouse-driven take on the classic arcade shooter built with React and an HTML5 canvas renderer. The project now ships with a polished HUD, selectable modes, and a responsive layout that keeps the playfield and UI locked together on any screen size.
+A modern React/Vite reimagining of the classic Asteroids arcade shooter. Pilot a nimble ship across a huge wraparound starfield, blast procedurally generated rocks, and chase long-form progression in either score-chasing Waves or endurance Survival. The UI, game loop, and content systems are built from scratch for maintainability and fast iteration.
 
-## Key Features
+> Canonical repository: [`Snootypants/AsteroidsV4`](https://github.com/Snootypants/AsteroidsV4.git)
 
-- **Dual game modes**: Start on a refreshed title overlay and pick _Waves_ or _Survival_. Pause, life-loss, and game-over overlays share the same visual language.
-- **Mouse-first controls**: Aim with the cursor, shoot instantly with Space or left click, and keep a consistent fire cadence governed by a single `BULLET_FIRE_RATE` constant.
-- **XP bar + HUD alignment**: Level, lives, currency, minimap, wave, and timer live inside framed panels beneath the playfield. Shared CSS custom properties (`--layout-gutter`, `--hud-stack-gap`, etc.) keep every gap synced.
-- **Loot drops**: Every asteroid break spawns XP orbs and a chance for currency shards that drift briefly, then magnetize to the ship. Currency replaces score on the HUD and feeds the end-run summary.
-- **Mode pacing**: Waves grants a five second "hyper jump" loot grace (with a countdown banner and streaking pickups) while Survival continuously spawns faster asteroids on a capped speed curve.
-- **Responsive playfield**: `useResponsiveLayout` dynamically sizes the canvas and updates the HUD padding variables so the frame, XP bar, and panels line up perfectly across breakpoints.
-- **Large world + minimap**: 6000×5500 world with a parallax starfield, asteroid count tracking, and an aspect-correct minimap that highlights the viewport and asteroid positions.
-- **Robust game loop**: Ship, bullets, asteroids, and effects (level-up, stage clear, hyperspace jump, death explosion) are managed through dedicated hooks for clarity.
-- **Automated coverage**: Vitest suites exercise asteroid splitting, collision math, and bullet limits; GitHub Actions runs `npm test` and `npm run build` on every push to `main`.
+## Contents
+- [Game Modes](#game-modes)
+- [Controls](#controls)
+- [Quick Start](#quick-start)
+- [Developer Tooling](#developer-tooling)
+- [Gameplay & Tuning Guides](#gameplay--tuning-guides)
+- [Project Structure](#project-structure)
+- [Testing & CI](#testing--ci)
+- [Assets](#assets)
+- [License](#license)
+
+## Game Modes
+
+### Waves
+- Structured wave progression with a configurable asteroid ramp.
+- Hyper jump countdown provides a loot grace window before the next stage.
+- Stage clear banner and level-up burst effects keep feedback obvious.
+
+### Survival
+- Single-life endurance run: one death ends the session.
+- Asteroid spawn cadence and speed multiplier follow a gentler curve (defaults live in `SURVIVAL_TUNING_DEFAULTS`).
+- Live tuning overlay (optional) shows the current spawn interval, multiplier, elapsed time, and ramp settings in the bottom-right corner.
 
 ## Controls
+- **Mouse**: aim the ship; cursor projection stays accurate even when idle.
+- **Left click / Space**: fire (instant first shot, constant cadence controlled by `BULLET_FIRE_RATE`).
+- **W**: thrust forward.
+- **S**: brake (no reverse).
+- **Escape**: toggle pause.
+- **Shift + Tab**: toggle the developer Test Console.
 
-- Mouse: aim the ship
-- Left click or Space: fire (click once for a single shot, hold for continuous fire)
-- W: thrust forward
-- S: brake (no reverse)
-- Escape: toggle pause
-- Tab: toggle testing mode (dev helper)
-
-Pointer lock is not required—the game continuously reprojects the last screen position into world coordinates.
-
-## Getting Started
-
+## Quick Start
 ```bash
 # Install dependencies
 npm install
 
-# Start the dev server
+# Launch the dev server
 npm run dev
 
-# Run the test suite
+# Run unit tests
 npm test
 
-# Create a production build
+# Produce a production build
 npm run build
 ```
 
-## Layout & Styling Tweaks
+React 19 and Vite 5 power the build; Node 20 or newer is recommended. The game renders to an HTML canvas sized by `useResponsiveLayout` to keep HUD panels aligned with the playfield frame.
 
-Key spacing variables live in `src/styles/theme.css`:
+## Developer Tooling
+- **Test Console** (Shift + Tab):
+  - Trigger FX such as level-up, hyperspace jump, stage clear, and death explosion.
+  - Toggle HUD debug stats (FPS, asteroid counts, XP progress, etc.).
+  - Adjust survival mode tuninglive: spawn interval, max multiplier, base tau, curve stretch, ramp duration, overlay toggle, and restart button for quick iteration.
+- **Survival Tuning Overlay**: Optional analytics panel anchored bottom-right showing live survival metrics.
+- **Responsive HUD**: Theme variables (`src/styles/theme.css`) expose playfield and HUD gaps; `useResponsiveLayout` rewrites CSS variables so layout changes require minimal JS edits.
 
-- `--layout-gutter` / `--layout-top-gap` — horizontal and top margins shared by the playfield frame and HUD.
-- `--hud-stack-gap` / `--hud-panel-gap` — spacing between the XP bar and the HUD panels (and between the panels themselves).
-- `--hud-actual-height` — vertical space the responsive hook reserves under the play area.
-
-`useResponsiveLayout` reads these values, computes the current playfield size, and writes the resolved padding back to CSS so everything stays in sync. Adjust the variables and the layout will respond without touching JavaScript.
-
-## Gameplay Tuning (`src/utils/constants.js`)
-
-- `BULLET_FIRE_RATE` — cadence for Space/LMB hold (default 250 ms).
-- `BULLET_SPEED` — projectile velocity (default 20).
-- `SHIP_SPEED`, `SHIP_FRICTION`, `SHIP_DECELERATION` — thrust feel.
-- `WORLD_WIDTH` / `WORLD_HEIGHT` — game-space dimensions (default 6000×5500).
-- `STAR_COUNT`, `STAR_FIELD_MULTIPLIER`, `STAR_FIELD_SPREAD` — starfield density and distribution.
-- `INITIAL_ASTEROID_COUNT`, `XP_LEVEL_BASE`, `XP_LEVEL_GROWTH` — mode progression knobs.
-
-Refresh the browser after editing constants; Vite hot reload handles the rest.
+## Gameplay & Tuning Guides
+- Global constants live in `src/utils/constants.js`. Key fields:
+  - `SHIP_SPEED`, `SHIP_FRICTION`, `SHIP_DECELERATION`: flight feel.
+  - `ASTEROID_SPEED`, `ASTEROID_SPLIT_SPEED_VARIANCE`: base asteroid behavior.
+  - `SURVIVAL_TUNING_DEFAULTS`: spawn interval, max multiplier, and ramp curve for Survival.
+  - `XP_LEVEL_BASE`, `XP_LEVEL_GROWTH`: level scaling.
+  - `WORLD_WIDTH` / `WORLD_HEIGHT`: world dimensions (default 8000 × 5500).
+- Loot, XP, and currency drops are weighted bell curves defined next to the constants for quick balancing.
+- The minimap and starfield respond to the world size automatically.
 
 ## Project Structure
-
-- `src/App.jsx` — orchestrates canvas rendering, input, game loop, overlays, and layout.
-- `src/hooks/` — domain-specific hooks (`useGameWorld`, `useGameControls`, `useGameLogic`, `useResponsiveLayout`, timers, sessions).
-- `src/components/` — ship, asteroid, bullet classes, minimap renderer, overlays, and HUD (with `src/components/ui` for React UI shells).
-- `src/styles/` — theme variables (`theme.css`) and HUD/overlay styling (`ui.css`).
-- `src/utils/` — shared constants, camera helpers, collision math.
-- `src/**/*.test.*` — Vitest suites (run with `npm test`).
-- `asteroids-game/` — a preserved earlier iteration used for historical reference and CI compatibility.
+```
+src/
+  App.jsx                # Composition root (game loop, rendering, overlays)
+  components/           # Ship, Asteroid, Bullet classes + UI shells
+    ui/                 # HUD, overlays, Test Console, survival overlay
+  hooks/                # Game loop, world, session, controls, timers, layout
+  render/               # Canvas renderer for ship, asteroids, pickups, portal
+  styles/               # Theme variables and UI styling
+  utils/                # Constants, camera helpers, collision math
+public/                 # Static assets served by Vite
+.github/                # CI workflows and repository metadata
+```
+Historical prototypes live in `asteroids-game/` for reference but are not part of the main build.
 
 ## Testing & CI
-
-- **Vitest** (`npm test`): exercises collision detection, asteroid splitting, and bullet firing limits (`src/App.test.jsx`).
-- **ESLint** (`npm run lint`): optional check for code style.
-- **GitHub Actions**: `.github/workflows/ci.yml` installs dependencies with Node 20, runs the test suite, and builds on every push or PR targeting `main`.
+- **Vitest** (`npm test`): covers collision detection, asteroid behavior, bullet limits, and session bootstrapping (including the single-life Survival rule).
+- **ESLint** (`npm run lint`): optional static analysis step.
+- **GitHub Actions** (`.github/workflows/ci.yml`): installs dependencies, runs tests, and builds with Node 20 on every push/PR to `main`.
 
 ## Assets
+- Runtime art lives under `public/assets/`. Reference assets with Vite’s base URL:
+  ```jsx
+  const shipUrl = `${import.meta.env.BASE_URL}assets/ship/ship1.png`;
+  <img src={shipUrl} alt="Ship" />;
+  ```
+- Starfield sprites, ship frames, and HUD imagery follow the same structure, making asset swaps straightforward.
 
-Runtime assets live in `public/assets/`. Use the Vite base URL helper to reference them:
-
-```jsx
-const shipUrl = `${import.meta.env.BASE_URL}assets/ship/ship1.png`;
-<img src={shipUrl} alt="Ship" />
-```
-
-Directory structures (e.g., `assets/ship/`, `assets/boss/`) are preserved so you can address sprites predictably.
-
-## Additional Notes
-
-- The minimap canvas mirrors the world aspect ratio and renders asteroids as red dots plus a dimmed viewport rectangle.
-- The crosshair stays responsive because the last mouse position is reprojection into world space every frame, even when the cursor is idle.
-- `IMPROVEMENTS.md` documents historical refactors and serves as a changelog for major polish passes.
+## License
+This project is proprietary. See [`LICENSE`](./LICENSE) for full terms—no copying or reuse of the code or assets is permitted.

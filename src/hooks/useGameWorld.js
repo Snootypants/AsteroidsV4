@@ -1,4 +1,4 @@
-import { useRef, useCallback } from 'react';
+import { useRef, useCallback, useEffect } from 'react';
 import { Asteroid } from '../components/Asteroid.js';
 import { Pickup } from '../components/Pickup.js';
 import { WORLD_WIDTH, WORLD_HEIGHT, STAR_COUNT, STAR_MIN_BRIGHTNESS, STAR_MAX_BRIGHTNESS,
@@ -6,8 +6,11 @@ import { WORLD_WIDTH, WORLD_HEIGHT, STAR_COUNT, STAR_MIN_BRIGHTNESS, STAR_MAX_BR
          MIN_PARALLAX, MAX_PARALLAX, INITIAL_ASTEROID_COUNT, XP_LEVEL_BASE, XP_LEVEL_GROWTH,
          ASTEROID_SIZE_LARGE, ASTEROID_SIZE_MEDIUM, ASTEROID_SIZE_SMALL,
          XP_PICKUP_VALUE, XP_DROP_WEIGHTS, CURRENCY_DROP_CHANCE, CURRENCY_DROP_WEIGHTS,
+         ASTEROID_SPEED,
          HYPER_JUMP_COUNTDOWN_MS,
-         WAVE_SPEED_LIMIT_MULTIPLIER, WAVE_SPEED_CURVE_TAU } from '../utils/constants.js';
+         WAVE_SPEED_CURVE_TAU,
+         WAVE_SPEED_MIN_ADD,
+         WAVE_SPEED_MAX_ADD } from '../utils/constants.js';
 
 export function useGameWorld({
   shipRef,
@@ -32,7 +35,8 @@ export function useGameWorld({
   const hyperCountdownRef = useRef(0);
   const hyperCountdownIntervalRef = useRef(null);
   const hyperCountdownTimeoutRef = useRef(null);
-  const waveSpeedMultiplierRef = useRef(1);
+  const hyperCountdownStageTimeoutRef = useRef(null);
+  const waveSpeedRangeRef = useRef({ minSpeed: ASTEROID_SPEED, maxSpeed: ASTEROID_SPEED });
 
   const pickCurrencyAmount = useCallback(() => {
     const totalWeight = CURRENCY_DROP_WEIGHTS.reduce((sum, entry) => sum + entry.weight, 0);
@@ -60,10 +64,35 @@ export function useGameWorld({
     return XP_DROP_WEIGHTS[XP_DROP_WEIGHTS.length - 1].amount;
   }, []);
 
-  const computeWaveSpeedMultiplier = useCallback((stageNumber) => {
+  const computeWaveSpeedRange = useCallback((stageNumber) => {
     const effectiveStage = Math.max(0, stageNumber - 1);
     const progress = 1 - Math.exp(-effectiveStage / WAVE_SPEED_CURVE_TAU);
-    return 1 + (WAVE_SPEED_LIMIT_MULTIPLIER - 1) * progress;
+    const minSpeed = ASTEROID_SPEED + progress * WAVE_SPEED_MIN_ADD;
+    const maxSpeed = ASTEROID_SPEED + progress * WAVE_SPEED_MAX_ADD;
+    return {
+      minSpeed,
+      maxSpeed: Math.max(minSpeed, maxSpeed),
+    };
+  }, []);
+
+  const sampleSpeed = useCallback((minSpeed, maxSpeed) => {
+    if (maxSpeed <= minSpeed) {
+      return minSpeed;
+    }
+
+    const mean = (minSpeed + maxSpeed) / 2;
+    const stdDev = (maxSpeed - minSpeed) / 6; // ~99% of samples within range
+    for (let i = 0; i < 6; i += 1) {
+      const u1 = Math.random();
+      const u2 = Math.random();
+      const z0 = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+      const candidate = mean + stdDev * z0;
+      if (candidate >= minSpeed && candidate <= maxSpeed) {
+        return candidate;
+      }
+    }
+
+    return Math.min(maxSpeed, Math.max(minSpeed, mean));
   }, []);
 
   // Generate stars with bell curve distribution
@@ -92,28 +121,31 @@ export function useGameWorld({
   }, []);
 
   // Reusable function to initialize asteroids
-  const initializeAsteroids = useCallback((count = INITIAL_ASTEROID_COUNT, explicitMultiplier) => {
+  const initializeAsteroids = useCallback((count = INITIAL_ASTEROID_COUNT, explicitRange) => {
     const initialAsteroids = [];
-    let multiplier = explicitMultiplier;
+    let speedRange = explicitRange;
     if (modeRef?.current === 'waves') {
       const stageNumber = stageRef.current ?? 1;
-      if (multiplier === undefined) {
-        waveSpeedMultiplierRef.current = computeWaveSpeedMultiplier(stageNumber);
-        multiplier = waveSpeedMultiplierRef.current;
+      if (!speedRange) {
+        speedRange = computeWaveSpeedRange(stageNumber);
       }
-    } else if (multiplier === undefined) {
-      multiplier = 1;
+      waveSpeedRangeRef.current = speedRange;
     }
     for (let i = 0; i < count; i++) {
       const x = Math.random() * WORLD_WIDTH;
       const y = Math.random() * WORLD_HEIGHT;
       const asteroid = new Asteroid(x, y);
-      asteroid.vx *= multiplier;
-      asteroid.vy *= multiplier;
+      if (modeRef?.current === 'waves' && waveSpeedRangeRef.current) {
+        const { minSpeed, maxSpeed } = waveSpeedRangeRef.current;
+        const speed = sampleSpeed(minSpeed, maxSpeed);
+        const heading = Math.random() * Math.PI * 2;
+        asteroid.vx = Math.cos(heading) * speed;
+        asteroid.vy = Math.sin(heading) * speed;
+      }
       initialAsteroids.push(asteroid);
     }
     asteroidsRef.current = initialAsteroids;
-  }, [modeRef, stageRef, computeWaveSpeedMultiplier]);
+  }, [modeRef, stageRef, computeWaveSpeedRange, sampleSpeed]);
 
   const xpNeededForNextLevel = useCallback((level) => Math.round(XP_LEVEL_BASE * Math.pow(XP_LEVEL_GROWTH, Math.max(0, level - 1))), []);
 
@@ -187,6 +219,10 @@ export function useGameWorld({
       clearTimeout(hyperCountdownTimeoutRef.current);
       hyperCountdownTimeoutRef.current = null;
     }
+    if (hyperCountdownStageTimeoutRef.current) {
+      clearTimeout(hyperCountdownStageTimeoutRef.current);
+      hyperCountdownStageTimeoutRef.current = null;
+    }
     hyperCountdownRef.current = 0;
     setUiState(prev => ({ ...prev, hyperCountdownMs: 0 }));
   }, [setUiState]);
@@ -228,12 +264,11 @@ export function useGameWorld({
     }
 
     // Initialize new asteroids for the stage
-    let speedMultiplier = 1;
+    let speedRange;
     if (modeRef?.current === 'waves') {
-      waveSpeedMultiplierRef.current = computeWaveSpeedMultiplier(stageNumber);
-      speedMultiplier = waveSpeedMultiplierRef.current;
+      speedRange = computeWaveSpeedRange(stageNumber);
     }
-    initializeAsteroids(asteroidCount, speedMultiplier);
+    initializeAsteroids(asteroidCount, speedRange);
 
     // Regenerate starfield for variety
     generateStarfield();
@@ -242,7 +277,7 @@ export function useGameWorld({
     setUiState(prev => ({ ...prev, stage: stageNumber }));
     clearPickups();
     clearHyperCountdown();
-  }, [initializeAsteroids, generateStarfield, bulletsRef, setBulletCount, shipRef, setUiState, clearPickups, clearHyperCountdown, modeRef, computeWaveSpeedMultiplier]);
+  }, [initializeAsteroids, generateStarfield, bulletsRef, setBulletCount, shipRef, setUiState, clearPickups, clearHyperCountdown, modeRef, computeWaveSpeedRange]);
 
   const startHyperCountdown = useCallback(() => {
     clearHyperCountdown();
@@ -274,7 +309,10 @@ export function useGameWorld({
           stageRef.current,
           baseAsteroidCountRef.current + Math.floor(stageRef.current * 0.5),
           (stageNumber, asteroidCount) => {
-            setTimeout(() => startNewStage(stageNumber, asteroidCount), 100);
+            hyperCountdownStageTimeoutRef.current = setTimeout(() => {
+              startNewStage(stageNumber, asteroidCount);
+              hyperCountdownStageTimeoutRef.current = null;
+            }, 100);
           }
         );
         hyperSpaceJumpEffectRef.current.initStarVelocities(starsRef.current);
@@ -305,6 +343,10 @@ export function useGameWorld({
       startHyperCountdown();
     }
   }, [asteroidsRef, asteroidCountsRef, stageClearEffectRef, stageClearedRef, startHyperCountdown, modeRef]);
+
+  useEffect(() => () => {
+    clearHyperCountdown();
+  }, [clearHyperCountdown]);
 
   return {
     // refs

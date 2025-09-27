@@ -1,13 +1,16 @@
 import { useCallback, useRef } from 'react';
 import { Bullet } from '../components/Bullet.js';
-import { Ship } from '../components/Ship.js';
 import { Asteroid } from '../components/Asteroid.js';
+import { Portal } from '../components/Portal.js';
 import { checkCollision, wrapPosition } from '../utils/collision.js';
 import { CANVAS_WIDTH, CANVAS_HEIGHT, BULLET_FIRE_RATE, MAX_BULLETS,
          SHIP_DECELERATION, SHIP_FRICTION,
          WORLD_WIDTH, WORLD_HEIGHT, DEATH_PAUSE_MS,
          ASTEROID_SPEED, ASTEROID_SIZE_LARGE,
-         SURVIVAL_SPEED_LIMIT_MULTIPLIER, SURVIVAL_SPEED_CURVE_TAU } from '../utils/constants.js';
+         SURVIVAL_SPEED_MAX_MULTIPLIER, SURVIVAL_SPEED_CURVE_BASE_TAU,
+         SURVIVAL_SPEED_CURVE_STRETCH, SURVIVAL_SPEED_RAMP_DURATION_MS,
+         SURVIVAL_PORTAL_OPEN_MS, SURVIVAL_PORTAL_INNER_MARGIN_RATIO,
+         SURVIVAL_TUNING_DEFAULTS } from '../utils/constants.js';
 
 export function useGameLogic({
   gameOverRef,
@@ -36,9 +39,31 @@ export function useGameLogic({
   updateAsteroidCounts,
   modeRef,
   survivalStateRef,
+  survivalTuningRef,
+  portalRef,
+  survivalElapsedMs = 0,
+  setUiState,
 }, options = {}) {
   const { onLifeLost } = options;
   const deathPauseUntilRef = useRef(0);
+
+  const computeSurvivalMultiplier = (spawnCount = 0, elapsedMs = 0, intervalMs = 2000) => {
+    const tuning = survivalTuningRef?.current ?? SURVIVAL_TUNING_DEFAULTS;
+    const baseTau = tuning.baseTau ?? SURVIVAL_SPEED_CURVE_BASE_TAU;
+    const stretch = tuning.stretch ?? SURVIVAL_SPEED_CURVE_STRETCH;
+    const stretchTau = baseTau * Math.max(stretch, Number.EPSILON);
+    const rampDurationMs = tuning.rampDurationMs ?? SURVIVAL_SPEED_RAMP_DURATION_MS;
+    const rampSpawnCap = Math.max(1, Math.floor(rampDurationMs / intervalMs));
+    const maxMultiplier = Math.max(1, tuning.maxMultiplier ?? SURVIVAL_SPEED_MAX_MULTIPLIER);
+    const clampedSpawns = Math.min(Math.max(spawnCount, 0), rampSpawnCap);
+    const progress = 1 - Math.exp(-clampedSpawns / stretchTau);
+    if (elapsedMs >= rampDurationMs) {
+      return maxMultiplier;
+    } else if (portalRef?.current) {
+      portalRef.current = null;
+    }
+    return 1 + (maxMultiplier - 1) * progress;
+  };
 
   const spawnSurvivalAsteroid = useCallback((speedMultiplier = 1) => {
     const margin = 200;
@@ -86,6 +111,7 @@ export function useGameLogic({
 
     // Capture time once per tick
     const nowMs = performance.now();
+    let survivalState = null;
 
     // During death pause, only update death explosion effect
     if (nowMs < deathPauseUntilRef.current) {
@@ -95,19 +121,54 @@ export function useGameLogic({
     }
 
     if (modeRef?.current === 'survival') {
-      const state = survivalStateRef.current;
-      const interval = state?.spawnIntervalMs ?? 2000;
+      const state = survivalStateRef.current ?? {};
+      survivalState = state;
+      const interval = state.spawnIntervalMs ?? 2000;
+
+      if (state.round == null) {
+        state.round = 1;
+      }
+
+      if (state.roundStartElapsedMs == null) {
+        state.roundStartElapsedMs = survivalElapsedMs ?? 0;
+      }
+
       if (!state.lastSpawnMs) {
         state.lastSpawnMs = nowMs;
       }
-      if (nowMs - state.lastSpawnMs >= interval) {
+
+      if (state.spawnCount == null) {
+        state.spawnCount = 0;
+      }
+
+      const elapsedThisRound = Math.max(0, (survivalElapsedMs ?? 0) - (state.roundStartElapsedMs ?? 0));
+      state.elapsedThisRound = elapsedThisRound;
+
+      if (!state.portalActive && !state.portalTriggered && !state.waitingForRoundStart && elapsedThisRound >= SURVIVAL_PORTAL_OPEN_MS) {
+        const marginX = WORLD_WIDTH * SURVIVAL_PORTAL_INNER_MARGIN_RATIO;
+        const marginY = WORLD_HEIGHT * SURVIVAL_PORTAL_INNER_MARGIN_RATIO;
+        const spanX = Math.max(WORLD_WIDTH - marginX * 2, WORLD_WIDTH * 0.1);
+        const spanY = Math.max(WORLD_HEIGHT - marginY * 2, WORLD_HEIGHT * 0.1);
+        const portalX = marginX + Math.random() * spanX;
+        const portalY = marginY + Math.random() * spanY;
+        portalRef.current = new Portal(portalX, portalY);
+        state.portalActive = true;
+        state.portalTriggered = false;
+        state.portalOpenedElapsedMs = survivalElapsedMs ?? 0;
+        state.portalSequenceStarted = false;
+      }
+
+      if (!state.waitingForRoundStart && nowMs - state.lastSpawnMs >= interval) {
         state.lastSpawnMs = nowMs;
-        state.spawnCount = (state.spawnCount ?? 0) + 1;
-        const progress = 1 - Math.exp(-(state.spawnCount) / SURVIVAL_SPEED_CURVE_TAU);
-        const multiplier = 1 + (SURVIVAL_SPEED_LIMIT_MULTIPLIER - 1) * progress;
+        state.spawnCount += 1;
+        const multiplier = computeSurvivalMultiplier(state.spawnCount, elapsedThisRound, interval);
         spawnSurvivalAsteroid(multiplier);
         state.speedMultiplier = multiplier;
+      } else {
+        state.speedMultiplier = computeSurvivalMultiplier(state.spawnCount, elapsedThisRound, interval);
       }
+
+      survivalStateRef.current = state;
     }
 
     // Update camera zoom
@@ -160,6 +221,73 @@ export function useGameLogic({
       }
     }
     wrapPosition(ship); // World wrapping
+
+    if (modeRef?.current === 'survival' && survivalState && portalRef?.current) {
+      const portal = portalRef.current;
+      if (portal?.active && !survivalState.portalTriggered) {
+        const dx = ship.x - portal.x;
+        const dy = ship.y - portal.y;
+        const radius = portal.getRadius();
+        if ((dx * dx) + (dy * dy) <= radius * radius) {
+          survivalState.portalTriggered = true;
+          survivalState.portalActive = false;
+          survivalState.waitingForRoundStart = true;
+          survivalState.portalTriggeredElapsedMs = survivalElapsedMs ?? 0;
+          portal.active = false;
+          portalRef.current = null;
+        }
+      }
+    }
+
+    if (modeRef?.current === 'survival' && survivalState?.portalTriggered) {
+      if (!survivalState.portalSequenceStarted) {
+        survivalState.portalSequenceStarted = true;
+        if (typeof setUiState === 'function') {
+          setUiState(prev => ({ ...prev, survivalHold: true }));
+        }
+
+        const shipAngle = ship?.angle ?? 0;
+        const currentRound = survivalState.round ?? 1;
+        const nextRound = currentRound + 1;
+
+        const handleRoundRestart = () => {
+          survivalState.spawnCount = 0;
+          survivalState.speedMultiplier = 1;
+          survivalState.lastSpawnMs = performance.now();
+          survivalState.round = nextRound;
+          survivalState.roundStartElapsedMs = survivalElapsedMs ?? 0;
+          survivalState.elapsedThisRound = 0;
+          survivalState.waitingForRoundStart = false;
+          survivalState.portalActive = false;
+          survivalState.portalTriggered = false;
+          survivalState.portalSequenceStarted = false;
+          survivalState.portalOpenedElapsedMs = null;
+          survivalState.portalTriggeredElapsedMs = null;
+          portalRef.current = null;
+
+          if (typeof setUiState === 'function') {
+            setUiState(prev => ({ ...prev, survivalHold: false, round: nextRound }));
+          }
+
+          survivalStateRef.current = survivalState;
+        };
+
+        if (hyperSpaceJumpEffectRef.current) {
+          hyperSpaceJumpEffectRef.current.trigger(
+            shipAngle,
+            currentRound,
+            0,
+            handleRoundRestart,
+            {
+              title: `ROUND ${nextRound}`,
+              subtitle: 'wow .. that got crazy.. let\'s try again..',
+              prompt: 'click to jump back in',
+            }
+          );
+          hyperSpaceJumpEffectRef.current.initStarVelocities(starsRef.current);
+        }
+      }
+    }
 
     // Update camera to follow ship
     camera.followShip(ship.x, ship.y, canvasWidth, canvasHeight);
@@ -269,6 +397,10 @@ export function useGameLogic({
 
     updatePickups(shipRef.current);
 
+    if (survivalState) {
+      survivalStateRef.current = survivalState;
+    }
+
     // Update asteroid counts and check for stage clear
     updateAsteroidCounts();
   }, [
@@ -298,6 +430,9 @@ export function useGameLogic({
     updateAsteroidCounts,
     modeRef,
     survivalStateRef,
+    survivalElapsedMs,
+    portalRef,
+    setUiState,
     spawnSurvivalAsteroid,
     onLifeLost,
   ]);

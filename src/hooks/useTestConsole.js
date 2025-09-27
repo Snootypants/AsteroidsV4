@@ -32,6 +32,12 @@ export function useTestConsole({
   baseAsteroidCountRef,
   starsRef,
   startNewStage,
+  survivalTuning,
+  setSurvivalTuning,
+  survivalOverlayVisible,
+  setSurvivalOverlayVisible,
+  survivalStateRef,
+  restartGame,
 }) {
   const [statSelections, setStatSelections] = useState(createInitialSelections);
   const [frameRate, setFrameRate] = useState(0);
@@ -159,6 +165,14 @@ export function useTestConsole({
     effectActions,
     frameRate,
     onFrame,
+    survivalControls: {
+      tuning: survivalTuning,
+      updateTuning: setSurvivalTuning,
+      overlayVisible: survivalOverlayVisible,
+      setOverlayVisible: setSurvivalOverlayVisible,
+      survivalStateRef,
+      restartGame,
+    },
   };
 }
 

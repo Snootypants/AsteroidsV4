@@ -1,0 +1,5 @@
+repository:
+  name: AsteroidsV4
+  url: https://github.com/Snootypants/AsteroidsV4.git
+  notes: |
+    Project metadata reference so automation knows the canonical remote target.

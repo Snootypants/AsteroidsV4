@@ -56,10 +56,24 @@ export const PICKUP_HYPER_DURATION = 90;    // Frames before pickup expires in h
 export const XP_LEVEL_BASE = 300;           // XP needed for level 1→2
 export const XP_LEVEL_GROWTH = 1.25;        // Each level requires 25% more XP than previous
 export const HYPER_JUMP_COUNTDOWN_MS = 5000; // Grace period before waves hyperspace
-export const SURVIVAL_SPEED_LIMIT_MULTIPLIER = Math.pow(1.05, 60); // Match old 2 min scaling
-export const SURVIVAL_SPEED_CURVE_TAU = 20;  // Controls curve steepness
-export const WAVE_SPEED_LIMIT_MULTIPLIER = Math.pow(1.1, 10);      // 10% per wave cap analogue
+export const SURVIVAL_LIVES = 1;
+const LEGACY_SURVIVAL_CURVE_TAU = 20;
+export const SURVIVAL_SPEED_MAX_MULTIPLIER = 2.5;
+export const SURVIVAL_SPEED_CURVE_BASE_TAU = LEGACY_SURVIVAL_CURVE_TAU;
+export const SURVIVAL_SPEED_CURVE_STRETCH = 8; // Stretch curve farther for gentler ramp
+export const SURVIVAL_SPEED_RAMP_DURATION_MS = 8 * 60 * 1000;
+export const SURVIVAL_TUNING_DEFAULTS = Object.freeze({
+  spawnIntervalMs: 2000,
+  maxMultiplier: SURVIVAL_SPEED_MAX_MULTIPLIER,
+  baseTau: SURVIVAL_SPEED_CURVE_BASE_TAU,
+  stretch: SURVIVAL_SPEED_CURVE_STRETCH,
+  rampDurationMs: SURVIVAL_SPEED_RAMP_DURATION_MS,
+});
+export const SURVIVAL_PORTAL_OPEN_MS = 6 * 60 * 1000;
+export const SURVIVAL_PORTAL_INNER_MARGIN_RATIO = 0.1; // Keep portals inside 80% of the world
 export const WAVE_SPEED_CURVE_TAU = 4;       // Controls diminishing returns per wave
+export const WAVE_SPEED_MIN_ADD = 0.6;       // Extra speed applied to the slowest wave rocks at cap
+export const WAVE_SPEED_MAX_ADD = 3.2;       // Additional headroom for the fastest wave rocks at cap
 
 // Level-up effects
 export const LEVELUP_PARTICLES = 225;       // +50% bigger burst

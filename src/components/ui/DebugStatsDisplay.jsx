@@ -69,7 +69,7 @@ function DebugStatsDisplay({
   if (!items.length) return null;
 
   return (
-    <div className="debugStats">
+    <div className="debugStats" data-testid="debug-stats">
       {items.map(item => (
         <div key={item.label} className="debugStats__item">
           <span className="debugStats__label">{item.label}</span>

@@ -19,9 +19,21 @@ export class HyperSpaceJumpEffect {
     this.streakSpeed = 0; // Acceleration factor for streaking
     this.onStageStart = null;
     this.extraStars = []; // Additional stars for the effect
+    this.customTitle = null;
+    this.customSubtitle = null;
+    this.customPrompt = 'click to start';
+    this.showPrompt = true;
   }
 
-  trigger(shipAngle, currentStage, currentAsteroidCount, onStageStart) {
+  trigger(shipAngle, currentStage, currentAsteroidCount, onStageStart, options = {}) {
+    const {
+      title = null,
+      subtitle = null,
+      prompt,
+      showPrompt = true,
+      nextStageNumber,
+    } = options ?? {};
+
     this.active = true;
     this.phase = 'brighten';
     this.timer = 0;
@@ -32,11 +44,15 @@ export class HyperSpaceJumpEffect {
     this.textOpacity = 0;
     this.textScale = 0;
     this.shipAngle = shipAngle;
-    this.stageNumber = currentStage + 1;
+    this.stageNumber = nextStageNumber ?? (currentStage + 1);
     this.asteroidCount = Math.ceil(currentAsteroidCount * 1.2);
     this.onStageStart = onStageStart;
     this.starBrightness = 1;
     this.streakSpeed = 0;
+    this.customTitle = title;
+    this.customSubtitle = subtitle;
+    this.customPrompt = prompt !== undefined ? prompt : 'click to start';
+    this.showPrompt = showPrompt;
     
     // Generate 300% more stars for dramatic effect
     this.generateExtraStars();
@@ -204,6 +220,11 @@ export class HyperSpaceJumpEffect {
       this.shipOpacity = 1;
       this.asteroidsOpacity = 1;
       this.extraStars = []; // Clear extra stars
+      this.customTitle = null;
+      this.customSubtitle = null;
+      this.customPrompt = 'click to start';
+      this.showPrompt = true;
+      this.onStageStart = null;
     }
   }
 
@@ -244,16 +265,29 @@ export class HyperSpaceJumpEffect {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       
+      const titleText = this.customTitle ?? `STAGE ${this.stageNumber}`;
       ctx.strokeStyle = '#00FFFF';
       ctx.lineWidth = 4;
-      ctx.strokeText(`STAGE ${this.stageNumber}`, 0, -20);
-      
+      ctx.strokeText(titleText, 0, -20);
+
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(`STAGE ${this.stageNumber}`, 0, -20);
-      
-      ctx.font = '28px Arial';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-      ctx.fillText('click to start', 0, 40);
+      ctx.fillText(titleText, 0, -20);
+
+      let nextLineY = 40;
+
+      if (this.customSubtitle) {
+        ctx.font = '32px Arial';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.fillText(this.customSubtitle, 0, nextLineY);
+        nextLineY += 44;
+      }
+
+      const promptText = this.showPrompt && this.customPrompt ? this.customPrompt : null;
+      if (promptText) {
+        ctx.font = '28px Arial';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.fillText(promptText, 0, nextLineY);
+      }
       
       ctx.restore();
     }

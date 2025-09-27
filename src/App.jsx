@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
 import { Ship } from './components/Ship.js';
-import { CANVAS_WIDTH, CANVAS_HEIGHT, CROSSHAIR_SIZE, INITIAL_LIVES, WORLD_WIDTH, WORLD_HEIGHT, PLAYFIELD_FRAME_BORDER_OFFSET } from './utils/constants.js';
+import { CANVAS_WIDTH, CANVAS_HEIGHT, CROSSHAIR_SIZE, INITIAL_LIVES, WORLD_WIDTH, WORLD_HEIGHT, PLAYFIELD_FRAME_BORDER_OFFSET, SURVIVAL_TUNING_DEFAULTS } from './utils/constants.js';
 import { LevelUpEffect } from './effects/LevelUpEffect.js';
 import { StageClearEffect } from './effects/StageClearEffect.js';
 import { HyperSpaceJumpEffect } from './effects/HyperSpaceJumpEffect.js';
@@ -18,6 +18,7 @@ import { formatCountdown } from './utils/time.js';
 import GameHud from './components/ui/GameHud.jsx';
 import GameOverlayLayer from './components/ui/GameOverlayLayer.jsx';
 import TestConsole from './components/ui/TestConsole.jsx';
+import SurvivalTuningOverlay from './components/ui/SurvivalTuningOverlay.jsx';
 import DebugStatsDisplay from './components/ui/DebugStatsDisplay.jsx';
 import { useTestConsole } from './hooks/useTestConsole.js';
 import { useHyperCountdownDisplay } from './hooks/useHyperCountdownDisplay.js';
@@ -48,8 +49,26 @@ function App() {
   const stageClearEffectRef = useRef(new StageClearEffect());
   const hyperSpaceJumpEffectRef = useRef(new HyperSpaceJumpEffect());
   const deathExplosionRef = useRef(new DeathExplosion());
+  const portalRef = useRef(null);
   const modeRef = useRef(null);
-  const survivalStateRef = useRef({ lastSpawnMs: 0, speedMultiplier: 1, spawnIntervalMs: 2000 });
+  const survivalStateRef = useRef({ lastSpawnMs: 0, speedMultiplier: 1, spawnIntervalMs: SURVIVAL_TUNING_DEFAULTS.spawnIntervalMs });
+  const survivalTuningRef = useRef({ ...SURVIVAL_TUNING_DEFAULTS });
+  const [survivalTuning, setSurvivalTuning] = useState(() => ({ ...SURVIVAL_TUNING_DEFAULTS }));
+  const [survivalOverlayVisible, setSurvivalOverlayVisible] = useState(false);
+  const applySurvivalTuning = useCallback((update) => {
+    setSurvivalTuning((prev) => {
+      const next = typeof update === 'function' ? update({ ...prev }) : { ...prev, ...update };
+      survivalTuningRef.current = next;
+      if (survivalStateRef.current) {
+        if (typeof next.spawnIntervalMs === 'number' && !Number.isNaN(next.spawnIntervalMs)) {
+          survivalStateRef.current.spawnIntervalMs = next.spawnIntervalMs;
+          const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          survivalStateRef.current.lastSpawnMs = now;
+        }
+      }
+      return next;
+    });
+  }, []);
   const [uiState, setUiState] = useState({
     currency: 0,
     lives: INITIAL_LIVES,
@@ -61,9 +80,12 @@ function App() {
     testingMode: false,
     mode: null,
     hyperCountdownMs: 0,
+    round: 1,
+    survivalHold: false,
   });
   const [bulletCount, setBulletCount] = useState(0);
   const [lastRun, setLastRun] = useState({ level: 1, wave: 1, time: '00:00:00', currency: 0 });
+  const prevGameOverRef = useRef(false);
   const {
     initializeAsteroids,
     generateStarfield,
@@ -86,7 +108,7 @@ function App() {
     updateAsteroidCounts,
     triggerLevelUp,
   } = useGameWorld({ shipRef, bulletsRef, setBulletCount, levelUpEffectRef, stageClearEffectRef, hyperSpaceJumpEffectRef, modeRef, setUiState });
-  const { start, pause, reset, formattedTime } = useGameTimer();
+  const { start, pause, reset, formattedTime, elapsedMs } = useGameTimer();
 
   const session = useGameSession({
     setUiState,
@@ -115,6 +137,8 @@ function App() {
     survivalStateRef,
     setLastRun,
     formattedTime,
+    portalRef,
+    survivalTuningRef,
   });
 
   const {
@@ -124,6 +148,7 @@ function App() {
     effectActions,
     frameRate: debugFrameRate,
     onFrame: handleFrameSample,
+    survivalControls,
   } = useTestConsole({
     shipRef,
     deathExplosionRef,
@@ -135,7 +160,15 @@ function App() {
     baseAsteroidCountRef,
     starsRef,
     startNewStage,
+    survivalTuning,
+    setSurvivalTuning: applySurvivalTuning,
+    survivalOverlayVisible,
+    setSurvivalOverlayVisible,
+    survivalStateRef,
+    restartGame: session.startGame,
   });
+
+  const hasActiveDebugStats = Object.values(statSelections).some(Boolean);
 
   useGameControls({
     canvasRef,
@@ -183,6 +216,10 @@ function App() {
     updateAsteroidCounts,
     modeRef,
     survivalStateRef,
+    survivalTuningRef,
+    survivalElapsedMs: elapsedMs,
+    portalRef,
+    setUiState,
   });
 
   const { metaLayout } = useResponsiveLayout({ canvasRef, playAreaRef, canvasWidthRef, canvasHeightRef });
@@ -197,9 +234,14 @@ function App() {
   }, [uiState.mode]);
 
   useEffect(() => {
-    const active = uiState.mode === 'survival' && uiState.gameStarted && !uiState.isPaused && !uiState.gameOver;
+    const active =
+      uiState.mode === 'survival' &&
+      uiState.gameStarted &&
+      !uiState.isPaused &&
+      !uiState.gameOver &&
+      !uiState.survivalHold;
     active ? start() : pause();
-  }, [uiState.mode, uiState.gameStarted, uiState.isPaused, uiState.gameOver, start, pause]);
+  }, [uiState.mode, uiState.gameStarted, uiState.isPaused, uiState.gameOver, uiState.survivalHold, start, pause]);
 
   useEffect(() => {
     if (!uiState.gameStarted || uiState.mode !== 'survival') reset();
@@ -222,6 +264,7 @@ function App() {
       stageClearEffectRef,
       hyperSpaceJumpEffectRef,
       deathExplosionRef,
+      portalRef,
       CROSSHAIR_SIZE,
     });
   }, [
@@ -254,6 +297,21 @@ function App() {
     hyperCountdownRef,
     onFrame: handleFrameSample,
   });
+
+  useEffect(() => {
+    if (!prevGameOverRef.current && uiState.gameOver) {
+      const wave = uiState.mode === 'waves' ? stageRef.current : 1;
+      setLastRun({
+        level: uiState.level,
+        wave,
+        time: formattedTime,
+        currency: uiState.currency,
+      });
+    }
+    prevGameOverRef.current = uiState.gameOver;
+  }, [uiState.gameOver, uiState.mode, uiState.level, uiState.currency, formattedTime, stageRef, setLastRun]);
+
+  const debugStatsVisible = uiState.testingMode || hasActiveDebugStats;
 
   const { countdownActive, countdownColor, outerSpaceStyle } = useHyperCountdownDisplay({
     mode: uiState.mode,
@@ -294,6 +352,7 @@ function App() {
         currency={uiState.currency}
         minimapRef={minimapCanvasRef}
         mode={uiState.mode}
+        round={uiState.round}
       />
 
       {countdownActive && (
@@ -316,10 +375,11 @@ function App() {
         statOptions={statOptions}
         statSelections={statSelections}
         onToggleStat={handleToggleDebugStat}
+        survivalControls={survivalControls}
       />
 
       <DebugStatsDisplay
-        visible={uiState.testingMode}
+        visible={debugStatsVisible}
         selections={statSelections}
         frameRate={debugFrameRate}
         asteroidCounts={asteroidCountsRef.current}
@@ -327,6 +387,13 @@ function App() {
         bulletCount={bulletCount}
         xpRequired={xpNeededForCurrentLevel}
         stageNumber={stageRef.current}
+      />
+
+      <SurvivalTuningOverlay
+        visible={survivalOverlayVisible}
+        tuning={survivalTuning}
+        survivalState={survivalStateRef.current}
+        elapsedMs={elapsedMs}
       />
 
       <div data-testid="bullet-count" style={{ display: 'none' }}>{bulletCount}</div>
